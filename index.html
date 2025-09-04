@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>多平台投注追踪与流水管理表</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入SheetJS库用于导出Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+        }
+        .summary-card {
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            text-align: center;
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
+        }
+        .summary-title {
+            font-size: 0.875rem;
+            color: #64748b;
+            margin-bottom: 0.5rem;
+        }
+        .summary-value {
+            font-size: 1.875rem;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .summary-value.positive { color: #22c55e; }
+        .summary-value.negative { color: #ef4444; }
+        .progress-bar-bg {
+            background-color: #e5e7eb;
+            border-radius: 9999px;
+            overflow: hidden;
+            height: 1.25rem;
+        }
+        .progress-bar-fg {
+            background-color: #3b82f6;
+            height: 100%;
+            border-radius: 9999px;
+            transition: width 0.3s ease-in-out;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        input, select {
+            border: 1px solid #d1d5db;
+            border-radius: 0.375rem;
+            padding: 0.5rem;
+            width: 100%;
+            box-sizing: border-box;
+            background-color: white;
+        }
+        th {
+            background-color: #f9fafb;
+            padding: 0.75rem 1rem;
+            text-align: left;
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #4b5563;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        td {
+            padding: 0.5rem;
+            white-space: nowrap;
+        }
+        .btn {
+            padding: 0.6rem 1.2rem;
+            border-radius: 0.5rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .btn-primary {
+            background-color: #3b82f6;
+            color: white;
+        }
+        .btn-primary:hover {
+            background-color: #2563eb;
+        }
+        .btn-secondary {
+            background-color: #10b981;
+            color: white;
+        }
+        .btn-secondary:hover {
+            background-color: #059669;
+        }
+        .btn-danger {
+            background-color: #ef4444;
+            color: white;
+            padding: 0.5rem;
+            border-radius: 50%;
+            width: 2rem;
+            height: 2rem;
+        }
+        .btn-danger:hover {
+            background-color: #dc2626;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 p-4 sm:p-6 lg:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="mb-8">
+            <h1 class="text-3xl font-bold text-gray-900">投注追踪与流水管理面板</h1>
+            <p class="text-gray-600 mt-1">实时计算流水进度，一键导出数据备份。</p>
+        </header>
+
+        <!-- 汇总区 -->
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
+            <div class="summary-card">
+                <div class="summary-title">总存款</div>
+                <div id="total-deposit" class="summary-value">¥0.00</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-title">总彩金</div>
+                <div id="total-bonus" class="summary-value">¥0.00</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-title">总流水需求</div>
+                <div id="total-turnover-req" class="summary-value">¥0.00</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-title">已完成流水</div>
+                <div id="total-turnover-done" class="summary-value">¥0.00</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-title">整体进度</div>
+                <div id="overall-progress" class="summary-value">0.00%</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-title">整体盈利</div>
+                <div id="overall-profit" class="summary-value">¥0.00</div>
+            </div>
+        </div>
+
+        <!-- 控制按钮 -->
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-xl font-semibold text-gray-800">投注记录详情</h2>
+            <div class="flex gap-4">
+                <button id="add-row-btn" class="btn btn-primary">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" /></svg>
+                    添加记录
+                </button>
+                <button id="download-btn" class="btn btn-secondary">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z" /><path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.022 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd" /></svg>
+                    下载为 Excel
+                </button>
+            </div>
+        </div>
+
+        <!-- 主表 -->
+        <div class="overflow-x-auto bg-white rounded-lg shadow">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="w-24">平台</th>
+                        <th class="w-28">IP</th>
+                        <th class="w-28">账号</th>
+                        <th class="w-28">密码</th>
+                        <th class="w-32">存款金额</th>
+                        <th class="w-32">彩金金额</th>
+                        <th class="w-28">流水倍数</th>
+                        <th class="w-36">流水计算方式</th>
+                        <th class="w-36">需完成流水</th>
+                        <th class="w-32">已完成流水</th>
+                        <th class="w-48">流水进度 (%)</th>
+                        <th class="w-32">当前余额</th>
+                        <th class="w-36">游戏内容</th>
+                        <th class="w-48">备注</th>
+                        <th class="w-16">操作</th>
+                    </tr>
+                </thead>
+                <tbody id="tracker-table-body" class="bg-white divide-y divide-gray-200">
+                    <!-- JS动态生成行 -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const tableBody = document.getElementById('tracker-table-body');
+            const addRowBtn = document.getElementById('add-row-btn');
+            const downloadBtn = document.getElementById('download-btn');
+
+            // 从localStorage加载数据或使用默认示例数据
+            let tableData = JSON.parse(localStorage.getItem('bettingTrackerData')) || [
+                { id: Date.now(), platform: '平台A', ip: '192.168.1.1', username: 'UserA', password: '', deposit: 1000, bonus: 100, multiple: 10, calcMethod: '本金+彩金', completed: 550, balance: 1200, game: '体育-足球', notes: '首存优惠' },
+                { id: Date.now() + 1, platform: '平台B', ip: '192.168.1.2', username: 'UserB', password: '', deposit: 500, bonus: 50, multiple: 15, calcMethod: '仅本金', completed: 300, balance: 450, game: '百家乐', notes: '复存红利' }
+            ];
+
+            // 辅助函数：根据数据计算所需流水
+            const getRequiredTurnover = (data) => {
+                const deposit = parseFloat(data.deposit) || 0;
+                const bonus = parseFloat(data.bonus) || 0;
+                const multiple = parseFloat(data.multiple) || 0;
+                if (data.calcMethod === '仅本金') {
+                    return deposit * multiple;
+                }
+                // 默认为 '本金+彩金'
+                return (deposit + bonus) * multiple;
+            };
+
+            // 渲染整个表格
+            const renderTable = () => {
+                tableBody.innerHTML = '';
+                tableData.forEach((data, index) => {
+                    const requiredTurnover = getRequiredTurnover(data);
+                    const progress = requiredTurnover > 0 ? ((parseFloat(data.completed) || 0) / requiredTurnover) : 0;
+                    const progressPercent = Math.min(progress * 100, 100);
+
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td><input type="text" data-key="platform" value="${data.platform}" class="w-full"></td>
+                        <td><input type="text" data-key="ip" value="${data.ip}" class="w-full"></td>
+                        <td><input type="text" data-key="username" value="${data.username}" class="w-full"></td>
+                        <td><input type="password" data-key="password" value="${data.password}" placeholder="安全起见,不保存" class="w-full"></td>
+                        <td><input type="number" data-key="deposit" value="${data.deposit}" class="w-full text-right"></td>
+                        <td><input type="number" data-key="bonus" value="${data.bonus}" class="w-full text-right"></td>
+                        <td><input type="number" data-key="multiple" value="${data.multiple}" class="w-full text-right"></td>
+                        <td>
+                            <select data-key="calcMethod" class="w-full">
+                                <option value="本金+彩金" ${data.calcMethod === '本金+彩金' ? 'selected' : ''}>本金+彩金</option>
+                                <option value="仅本金" ${data.calcMethod === '仅本金' ? 'selected' : ''}>仅本金</option>
+                            </select>
+                        </td>
+                        <td class="font-mono text-right pr-4">¥${requiredTurnover.toFixed(2)}</td>
+                        <td><input type="number" data-key="completed" value="${data.completed}" class="w-full text-right"></td>
+                        <td>
+                            <div class="progress-bar-bg">
+                                <div class="progress-bar-fg" style="width: ${progressPercent.toFixed(2)}%;">${progressPercent.toFixed(1)}%</div>
+                            </div>
+                        </td>
+                        <td><input type="number" data-key="balance" value="${data.balance}" class="w-full text-right"></td>
+                        <td><input type="text" data-key="game" value="${data.game}" class="w-full"></td>
+                        <td><input type="text" data-key="notes" value="${data.notes}" class="w-full"></td>
+                        <td class="text-center">
+                            <button class="btn-danger delete-btn" data-index="${index}">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm4 0a1 1 0 012 0v6a1 1 0 11-2 0V8z" clip-rule="evenodd" /></svg>
+                            </button>
+                        </td>
+                    `;
+                    tableBody.appendChild(row);
+                });
+                calculateSummary();
+                saveData();
+            };
+
+            // 计算并更新汇总区
+            const calculateSummary = () => {
+                const totalDeposit = tableData.reduce((sum, item) => sum + (parseFloat(item.deposit) || 0), 0);
+                const totalBonus = tableData.reduce((sum, item) => sum + (parseFloat(item.bonus) || 0), 0);
+                const totalRequired = tableData.reduce((sum, item) => sum + getRequiredTurnover(item), 0);
+                const totalCompleted = tableData.reduce((sum, item) => sum + (parseFloat(item.completed) || 0), 0);
+                const totalBalance = tableData.reduce((sum, item) => sum + (parseFloat(item.balance) || 0), 0);
+
+                const overallProgress = totalRequired > 0 ? (totalCompleted / totalRequired * 100) : 0;
+                const overallProfit = totalBalance - totalDeposit;
+
+                document.getElementById('total-deposit').textContent = `¥${totalDeposit.toFixed(2)}`;
+                document.getElementById('total-bonus').textContent = `¥${totalBonus.toFixed(2)}`;
+                document.getElementById('total-turnover-req').textContent = `¥${totalRequired.toFixed(2)}`;
+                document.getElementById('total-turnover-done').textContent = `¥${totalCompleted.toFixed(2)}`;
+                document.getElementById('overall-progress').textContent = `${overallProgress.toFixed(2)}%`;
+                
+                const profitEl = document.getElementById('overall-profit');
+                profitEl.textContent = `¥${overallProfit.toFixed(2)}`;
+                profitEl.classList.toggle('positive', overallProfit >= 0);
+                profitEl.classList.toggle('negative', overallProfit < 0);
+            };
+
+            // 保存数据到localStorage
+            const saveData = () => {
+                // 注意：不保存密码字段
+                const dataToSave = tableData.map(item => ({ ...item, password: '' }));
+                localStorage.setItem('bettingTrackerData', JSON.stringify(dataToSave));
+            };
+
+            // 添加新行
+            addRowBtn.addEventListener('click', () => {
+                tableData.push({ id: Date.now(), platform: '', ip: '', username: '', password: '', deposit: 0, bonus: 0, multiple: 1, calcMethod: '本金+彩金', completed: 0, balance: 0, game: '', notes: '' });
+                renderTable();
+            });
+
+            // 处理输入变化和删除
+            tableBody.addEventListener('change', (e) => {
+                if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') {
+                    const index = e.target.closest('tr').rowIndex - 1;
+                    const key = e.target.dataset.key;
+                    const value = e.target.type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value;
+                    tableData[index][key] = value;
+                    renderTable();
+                }
+            });
+
+            tableBody.addEventListener('click', (e) => {
+                if (e.target.closest('.delete-btn')) {
+                    const index = e.target.closest('.delete-btn').dataset.index;
+                    tableData.splice(index, 1);
+                    renderTable();
+                }
+            });
+
+            // 下载Excel功能
+            downloadBtn.addEventListener('click', () => {
+                const summaryData = [
+                    ["总存款", "总彩金", "总流水需求", "已完成流水", "整体进度(%)", "整体盈利"],
+                    [
+                        document.getElementById('total-deposit').textContent,
+                        document.getElementById('total-bonus').textContent,
+                        document.getElementById('total-turnover-req').textContent,
+                        document.getElementById('total-turnover-done').textContent,
+                        document.getElementById('overall-progress').textContent,
+                        document.getElementById('overall-profit').textContent,
+                    ]
+                ];
+
+                const mainHeaders = ["平台", "IP", "账号", "存款金额", "彩金金额", "流水倍数", "流水计算方式", "需完成流水", "已完成流水", "流水进度(%)", "当前余额", "游戏内容", "备注"];
+                const mainData = tableData.map(item => {
+                    const required = getRequiredTurnover(item);
+                    const progress = required > 0 ? (item.completed / required * 100) : 0;
+                    return [
+                        item.platform, item.ip, item.username, item.deposit, item.bonus,
+                        item.multiple, item.calcMethod, required.toFixed(2), item.completed, progress.toFixed(2), item.balance,
+                        item.game, item.notes
+                    ];
+                });
+
+                const wb = XLSX.utils.book_new();
+                const ws_data = [
+                    ["投注追踪与流水管理汇总"], [], ...summaryData, [], [],
+                    ["投注记录详情"], [], mainHeaders, ...mainData
+                ];
+                const ws = XLSX.utils.aoa_to_sheet(ws_data);
+                
+                XLSX.utils.book_append_sheet(wb, ws, "投注追踪报表");
+                XLSX.writeFile(wb, `投注追踪报表_${new Date().toISOString().slice(0,10)}.xlsx`);
+            });
+
+            // 初始加载
+            renderTable();
+        });
+    </script>
+</body>
+</html>
